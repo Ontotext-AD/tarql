@@ -1,0 +1,38 @@
+name: Build and test TARQL
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B clean package
+
+      - name: Upload TARQL binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarql-binaries
+          path: |
+            target/*-bin.zip
+            target/*-bin.tar.gz
+          if-no-files-found: error
