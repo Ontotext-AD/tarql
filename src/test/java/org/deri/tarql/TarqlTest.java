@@ -380,4 +380,170 @@ public class TarqlTest {
 				binding(vars, "'tarql'", "<http://tarql.github.io/tarql#>"), 
 				binding(vars, "'apf'", "<http://jena.apache.org/ARQ/property#>"));
 	}
+
+    private TarqlQueryExecution createBackgroundExecution(
+            String query) throws IOException {
+
+        CSVOptions opts = new CSVOptions();
+        opts.setColumnNamesInFirstRow(true);
+
+        String data = "id,name\n1,Ivan\n2,Maria\n";
+
+        TarqlQuery tq = new TarqlParser(
+                new StringReader(query), null).getResult();
+
+        return TarqlQueryExecutionFactory.create(
+                tq,
+                InputStreamSource.fromBytes(
+                    data.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                opts);
+    }
+
+    private java.nio.file.Path createBackgroundFile() throws IOException {
+        java.nio.file.Path file =
+                java.nio.file.Files.createTempFile("tarql-background-", ".ttl");
+
+        java.nio.file.Files.writeString(file,
+                "@prefix ex: <http://example.org/> .\n" +
+                "ex:person1 ex:city \"Sofia\" .\n" +
+                "ex:person2 ex:city \"Plovdiv\" .\n");
+
+        return file;
+    }
+
+    @Test
+    public void testConstructWithBackgroundGraph() throws IOException {
+        java.nio.file.Path file = createBackgroundFile();
+
+        String query =
+                "PREFIX ex: <http://example.org/> " +
+                "CONSTRUCT { ?person ex:name ?name; ex:city ?city } " +
+                "WHERE { " +
+                "BIND(IRI(CONCAT(STR(ex:), 'person', STR(?id))) AS ?person) " +
+                "?person ex:city ?city }";
+
+        TarqlQueryExecution ex = createBackgroundExecution(query);
+
+        try {
+            ex.backgroundData(file.toUri().toString());
+
+            Model actual = ModelFactory.createDefaultModel();
+            ex.execTriples().forEachRemaining(
+                    triple -> actual.getGraph().add(triple));
+
+            Model expected = ModelFactory.createDefaultModel().read(
+                    new StringReader(
+                        "@prefix ex: <http://example.org/> . " +
+                        "ex:person1 ex:name \"Ivan\"; ex:city \"Sofia\" . " +
+                        "ex:person2 ex:name \"Maria\"; ex:city \"Plovdiv\" ."),
+                    null, "TURTLE");
+
+            org.junit.Assert.assertTrue(actual.isIsomorphicWith(expected));
+        } finally {
+            ex.close();
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    public void testNamedGraphsWithBackgroundGraph() throws IOException {
+        java.nio.file.Path file = createBackgroundFile();
+
+        String query =
+                "PREFIX ex: <http://example.org/> " +
+                "CONSTRUCT { GRAPH ex:output { ?person ex:city ?city } } " +
+                "WHERE { " +
+                "BIND(IRI(CONCAT(STR(ex:), 'person', STR(?id))) AS ?person) " +
+                "?person ex:city ?city }";
+
+        TarqlQueryExecution ex = createBackgroundExecution(query);
+
+        try {
+            ex.backgroundData(file.toUri().toString());
+
+            Set<Quad> actual = new HashSet<>();
+            ex.execQuads().forEachRemaining(actual::add);
+
+            Set<Quad> expected = new HashSet<>();
+
+            expected.add(new Quad(
+                    NodeFactory.createURI("http://example.org/output"),
+                    NodeFactory.createURI("http://example.org/person1"),
+                    NodeFactory.createURI("http://example.org/city"),
+                    NodeFactory.createLiteralString("Sofia")));
+
+            expected.add(new Quad(
+                    NodeFactory.createURI("http://example.org/output"),
+                    NodeFactory.createURI("http://example.org/person2"),
+                    NodeFactory.createURI("http://example.org/city"),
+                    NodeFactory.createLiteralString("Plovdiv")));
+
+            assertEquals(expected, actual);
+        } finally {
+            ex.close();
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    public void testSelectWithBackgroundGraph() throws IOException {
+        java.nio.file.Path file = createBackgroundFile();
+
+        String query =
+                "PREFIX ex: <http://example.org/> " +
+                "SELECT ?name ?city WHERE { " +
+                "BIND(IRI(CONCAT(STR(ex:), 'person', STR(?id))) AS ?person) " +
+                "?person ex:city ?city }";
+
+        TarqlQueryExecution ex = createBackgroundExecution(query);
+
+        try {
+            ex.backgroundData(file.toUri().toString());
+
+            ResultSet rs = ex.execSelect();
+            Set<String> actual = new HashSet<>();
+
+            while (rs.hasNext()) {
+                var row = rs.next();
+                actual.add(
+                        row.getLiteral("name").getString() + ":" +
+                        row.getLiteral("city").getString());
+            }
+
+            assertEquals(
+                    Set.of("Ivan:Sofia", "Maria:Plovdiv"), actual);
+        } finally {
+            ex.close();
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    public void testWithoutBackgroundGraph() throws IOException {
+        String query =
+                "PREFIX ex: <http://example.org/> " +
+                "CONSTRUCT { ?person ex:name ?name } " +
+                "WHERE { " +
+                "BIND(IRI(CONCAT(STR(ex:), 'person', STR(?id))) AS ?person) }";
+
+        TarqlQueryExecution ex = createBackgroundExecution(query);
+
+        try {
+            Model actual = ModelFactory.createDefaultModel();
+            ex.execTriples().forEachRemaining(
+                    triple -> actual.getGraph().add(triple));
+
+            Model expected = ModelFactory.createDefaultModel().read(
+                    new StringReader(
+                        "@prefix ex: <http://example.org/> . " +
+                        "ex:person1 ex:name \"Ivan\" . " +
+                        "ex:person2 ex:name \"Maria\" ."),
+                    null, "TURTLE");
+
+            org.junit.Assert.assertTrue(actual.isIsomorphicWith(expected));
+        } finally {
+            ex.close();
+        }
+    }
+
 }

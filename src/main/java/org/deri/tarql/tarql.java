@@ -74,6 +74,7 @@ public class tarql extends CmdMain {
 	private final ArgDecl baseArg = new ArgDecl(true, "base");
 	private final ArgDecl writeBaseArg = new ArgDecl(false, "write-base");
 	private final ArgDecl dedupArg = new ArgDecl(true, "dedup");
+    private final ArgDecl graphArg = new ArgDecl(true, "graph", "g");
 	
 	private String queryFile;
 	private List<String> csvFiles = new ArrayList<String>();
@@ -84,6 +85,7 @@ public class tarql extends CmdMain {
 	private String baseIRI = null;
 	private boolean writeBase = false;
 	private int dedupWindowSize = 0;
+    private String graphLocation = null;
 	
 	private ExtendedIterator<Triple> resultTripleIterator = NullIterator.instance();
 
@@ -110,7 +112,9 @@ public class tarql extends CmdMain {
 		add(withHeaderArg,    "--header-row", "Input file's first row is a header with variable names (default)");
 		add(baseArg,          "--base", "Base IRI for resolving relative IRIs");
 		
-		getUsage().startCategory("Main arguments");
+		add(graphArg, "-g   --graph", "Load an existing RDF graph as background data");
+
+        getUsage().startCategory("Main arguments");
 		getUsage().addUsage("query.sparql", "File containing a SPARQL query to be applied to an input file");
 		getUsage().addUsage("table.csv", "CSV/TSV file to be processed; can be omitted if specified in FROM clause");
 		modVersion.addClass(tarql.class);
@@ -186,7 +190,14 @@ public class tarql extends CmdMain {
 		if (hasArg(writeBaseArg)) {
 			writeBase = true;
 		}
-		if (hasArg(dedupArg)) {
+		if (hasArg(graphArg)) {
+            graphLocation = getValue(graphArg);
+            if (graphLocation == null || graphLocation.isBlank()) {
+                cmdError("--graph needs a valid RDF file or IRI");
+            }
+        }
+
+        if (hasArg(dedupArg)) {
 			if (getValue(dedupArg) == null) {
 				cmdError("--dedup needs an integer value");
 			}
@@ -276,6 +287,7 @@ public class tarql extends CmdMain {
 	}
 	
 	private void processResults(TarqlQueryExecution ex) throws IOException {
+        ex.backgroundData(graphLocation);
 		if (testQuery && ex.getFirstQuery().getConstructTemplate() != null) {
 			IndentedWriter out = new IndentedWriter(System.out); 
 			new FmtTemplate(out, new SerializationContext(ex.getFirstQuery())).format(ex.getFirstQuery().getConstructTemplate());
