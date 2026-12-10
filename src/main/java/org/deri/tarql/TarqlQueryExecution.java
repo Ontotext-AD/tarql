@@ -11,6 +11,7 @@ import org.apache.jena.query.QueryExecutionFactory;
 import org.apache.jena.query.ResultSet;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.riot.RDFDataMgr;
 import org.apache.jena.shared.impl.PrefixMappingImpl;
 import org.apache.jena.sparql.algebra.Table;
 import org.apache.jena.sparql.core.Var;
@@ -30,6 +31,24 @@ import org.deri.tarql.functions.ExpandPrefixFunction;
 public class TarqlQueryExecution {
 	private final CSVTable table;
 	private final TarqlQuery tq;
+    private String graphLocation;
+
+    public TarqlQueryExecution backgroundData(String location) {
+        this.graphLocation = location;
+        return this;
+    }
+
+    private Model createBackgroundModel() {
+        Model model = ModelFactory.createDefaultModel();
+        loadBackgroundData(model);
+        return model;
+    }
+
+    private void loadBackgroundData(Model model) {
+        if (graphLocation != null) {
+            RDFDataMgr.read(model, graphLocation);
+        }
+    }
 
 	/**
 	 * Sets up a new query execution.
@@ -121,6 +140,7 @@ public class TarqlQueryExecution {
 	}
 	
 	public void exec(Model model) throws IOException {
+        loadBackgroundData(model);
 		for (Query q: tq.getQueries()) {
 			modifyQuery(q, table);
 			QueryExecution ex = createQueryExecution(q, model);
@@ -132,7 +152,7 @@ public class TarqlQueryExecution {
 	}
 
 	public Iterator<Triple> execTriples() throws IOException {
-		Model model = ModelFactory.createDefaultModel();
+		Model model = createBackgroundModel();
 		ExtendedIterator<Triple> result = new NullIterator<Triple>();
 		for (Query q: tq.getQueries()) {
 			modifyQuery(q, table);
@@ -142,7 +162,7 @@ public class TarqlQueryExecution {
 		return result;
 	}
 	public Iterator<Quad> execQuads() throws IOException {
-		Model model = ModelFactory.createDefaultModel();
+		Model model = createBackgroundModel();
 		java.util.List<Iterator<Quad>> iterators = new java.util.ArrayList<>();
 
 		for (Query q: tq.getQueries()) {
@@ -161,7 +181,7 @@ public class TarqlQueryExecution {
 		//TODO check only first query. right?
 		Query q = getFirstQuery();
 		modifyQuery(q, table);
-		QueryExecution ex = createQueryExecution(q, ModelFactory.createDefaultModel());
+		QueryExecution ex = createQueryExecution(q, createBackgroundModel());
 		return ex.execSelect();
 	}
 
