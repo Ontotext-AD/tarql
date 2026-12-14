@@ -1,6 +1,8 @@
 package org.deri.tarql;
 
 import java.io.ByteArrayInputStream;
+import java.io.PushbackInputStream;
+import java.util.zip.GZIPInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
@@ -28,7 +30,7 @@ public abstract class InputStreamSource {
 				if (in == null) {
 					throw new NotFoundException(filenameOrIRI);
 				}
-				return in;
+				return decompressIfNeeded(in);
 			}
 		};
 	}
@@ -36,7 +38,7 @@ public abstract class InputStreamSource {
 	public static InputStreamSource fromBytes(final byte[] buffer) {
 		return new InputStreamSource() {
 			public InputStream open() throws IOException {
-				return new ByteArrayInputStream(buffer);
+				return decompressIfNeeded(new ByteArrayInputStream(buffer));
 			}
 		};
 	}
@@ -57,7 +59,7 @@ public abstract class InputStreamSource {
 					throw new TarqlException("Cannot use STDIN in mapping requiring multiple read passes");
 				}
 				open = true;
-				return System.in;
+				return decompressIfNeeded(System.in);
 			}
 		};
 	}
@@ -69,4 +71,35 @@ public abstract class InputStreamSource {
 	 * @throws IOException if an I/O error occurs. 
 	 */
 	public abstract InputStream open() throws IOException; 
+
+    /**
+     * Detects GZIP input and decompresses it on the fly.
+     * Uncompressed input is returned unchanged.
+     */
+    private static InputStream decompressIfNeeded(InputStream input)
+            throws IOException {
+
+        PushbackInputStream stream =
+                new PushbackInputStream(input, 2);
+
+        try {
+            byte[] header = stream.readNBytes(2);
+            stream.unread(header);
+
+            if (header.length == 2
+                    && (header[0] & 0xff) == 0x1f
+                    && (header[1] & 0xff) == 0x8b) {
+                return new GZIPInputStream(stream);
+            }
+
+            return stream;
+        } catch (IOException | RuntimeException ex) {
+            try {
+                stream.close();
+            } catch (IOException closeError) {
+                ex.addSuppressed(closeError);
+            }
+            throw ex;
+        }
+    }
 }
